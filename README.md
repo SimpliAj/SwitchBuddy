@@ -1,6 +1,6 @@
 <p align="center"><img src="icons/logo.svg" width="120" alt=""></p>
 <h1 align="center">SwitchBuddy</h1>
-<p align="center">Switch between your claude.ai accounts with one click and see the usage of each. Works with ChatGPT too.<br>Formerly Claude Account Switcher.</p>
+<p align="center">Switch between your Claude and ChatGPT accounts with one click and see your usage. Perplexity, Grok and Mistral in beta.<br>Formerly Claude Account Switcher.</p>
 <p align="center"><a href="https://chromewebstore.google.com/detail/claude-account-switcher/nipfdggnhjljnipjigkambojahmdjmpp"><b>Install from the Chrome Web Store</b></a></p>
 
 ![The popup with four accounts and their usage rings](docs/accounts.png)
@@ -29,7 +29,7 @@ Turn them on in the settings. Chrome asks for access only then.
 
 ## How to use it
 
-1. Sign in to claude.ai, open the popup and save the login.
+1. Sign in to claude.ai, open the popup and save the login. For ChatGPT and the others, turn the service on in the settings first.
 2. Click **Add account**. This clears the login in this browser only.
 3. Sign in with the next account and save it too.
 
