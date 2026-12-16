@@ -1,510 +1,410 @@
-﻿const COOKIE_DOMAIN = "claude.ai";
-const STORAGE_KEY = "accounts";
+import { COLORS } from "./colors.js";
+import { initSettings, renderSettings } from "./settings.js";
+import { renderUsage } from "./usage.js";
+import { $, call, el, hasReset, initials, level } from "./ui.js";
 
-const statusEl = document.getElementById("status");
-const labelInput = document.getElementById("labelInput");
-const saveBtn = document.getElementById("saveBtn");
-const detectBtn = document.getElementById("detectBtn");
-const refreshUsageBtn = document.getElementById("refreshUsageBtn");
-const listEl = document.getElementById("accountList");
-const emptyStateEl = document.getElementById("emptyState");
+const ICONS = {
+  refresh: "M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6",
+  edit: "M4 20h4L19 9l-4-4L4 16z",
+};
 
-const activeAccountValue = document.getElementById("activeAccountValue");
-const savedAccountsValue = document.getElementById("savedAccountsValue");
-const storageUsageValue = document.getElementById("storageUsageValue");
-function showStatus(message, kind = "info") {
-  statusEl.textContent = message;
-  statusEl.className = `status ${kind}`;
+let view = null;        // last overview from the background
+let who = null;         // who the service says is signed in
+let checking = false;   // lookup running
+let busy = false;       // switch running
+let editing = null;     // id of the account being edited
+let round = 0;          // drops answers that arrive after the user moved on
+let dragged = null;     // id of the account being dragged
+
+function icon(name, title, onclick, extra = "") {
+  const button = el("button", { type: "button", className: `icon ${extra}`, title, "aria-label": title, onclick });
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", ICONS[name]);
+  svg.append(path);
+  button.append(svg);
+  return button;
 }
 
-function hideStatus() {
-  statusEl.className = "status hidden";
+function notice(message, ...buttons) {
+  $("notice").hidden = !message;
+  $("notice").replaceChildren(message || "", buttons.length ? el("div", { className: "buttons" }, ...buttons) : "");
 }
 
-function cookieBaseUrl(cookie) {
-  const rawDomain = cookie.domain || COOKIE_DOMAIN;
-  const domain = rawDomain.startsWith(".") ? rawDomain.slice(1) : rawDomain;
-  const path = cookie.path || "/";
-  return `https://${domain}${path}`;
-}
-function normalizeSameSite(value) {
-  const allowed = new Set(["no_restriction", "lax", "strict", "unspecified"]);
-  return allowed.has(value) ? value : "unspecified";
-}
+// ---------- wording ----------
+const shown = (email) => (view.settings.hideEmail ? null : email);
 
-function buildCookieSetDetails(cookie) {
-  if (!cookie || typeof cookie.name !== "string" || cookie.name.length === 0) {
-    throw new Error("invalid cookie name");
-  }
-  if (typeof cookie.value !== "string") {
-    throw new Error(`invalid value for cookie ${cookie.name}`);
-  }
-
-  const sameSite = normalizeSameSite(cookie.sameSite);
-  const isHostPrefixed = cookie.name.startsWith("__Host-");
-  const isSecurePrefixed = cookie.name.startsWith("__Secure-");
-  const details = {
-    url: cookieBaseUrl(cookie),
-    name: cookie.name,
-    value: cookie.value,
-    path: isHostPrefixed ? "/" : cookie.path || "/",
-    secure: Boolean(cookie.secure) || sameSite === "no_restriction" || isHostPrefixed || isSecurePrefixed,
-    sameSite,
-  };
-
-  if (!isHostPrefixed && !cookie.hostOnly && cookie.domain) details.domain = cookie.domain;
-  if (!cookie.session && typeof cookie.expirationDate === "number" && cookie.expirationDate > Date.now() / 1000) {
-    details.expirationDate = cookie.expirationDate;
-  }
-
-  return details;
+function resetText(bucket) {
+  if (hasReset(bucket)) return "Has reset";
+  if (!bucket.resetsAt) return "";
+  const at = new Date(bucket.resetsAt);
+  const time = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return at - Date.now() < 20 * 3600e3 ? `Resets ${time}` : `Resets ${at.toLocaleDateString("en", { weekday: "short" })} ${time}`;
 }
 
-async function getCurrentClaudeCookies() {
-  return chrome.cookies.getAll({ domain: COOKIE_DOMAIN });
+function ago(ts) {
+  const minutes = Math.round((Date.now() - ts) / 60000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 48 * 60) return `${Math.round(minutes / 60)} h ago`;
+  return `${Math.round(minutes / 1440)} days ago`;
 }
 
-async function loadAccounts() {
-  const data = await chrome.storage.local.get(STORAGE_KEY);
-  return data[STORAGE_KEY] || [];
-}
+// ---------- tiles ----------
+const SVG = "http://www.w3.org/2000/svg";
+const percentOf = (bucket) => (!bucket ? null : hasReset(bucket) ? 0 : bucket.percent);
 
-async function saveAccounts(accounts) {
-  await chrome.storage.local.set({ [STORAGE_KEY]: accounts });
-}
-async function getStorageBytes() {
-  try {
-    return await chrome.storage.local.getBytesInUse(STORAGE_KEY);
-  } catch (e) {
-    const accounts = await loadAccounts();
-    return new Blob([JSON.stringify(accounts)]).size;
-  }
-}
-
-function cookieName(cookie) {
-  return typeof cookie?.name === "string" ? cookie.name : "";
-}
-
-function accountLabel(account) {
-  return typeof account?.label === "string" ? account.label : "";
-}
-
-function findSessionCookie(cookies) {
-  const validCookies = Array.isArray(cookies) ? cookies.filter((cookie) => cookieName(cookie)) : [];
-  return (
-    validCookies.find((cookie) => cookieName(cookie).toLowerCase() === "sessionkey") ||
-    validCookies.find((cookie) => cookieName(cookie).toLowerCase().includes("session")) ||
-    validCookies[0]
-  );
-}
-function isImportantCookieName(name) {
-  const normalized = String(name || "").toLowerCase();
-  return normalized.includes("session") || normalized.includes("auth") || normalized.includes("token");
-}
-
-async function detectAccountInfo() {
-  try {
-    const res = await fetch("https://claude.ai/api/organizations", {
-      credentials: "include",
-    });
-    if (!res.ok) return null;
-    const orgs = await res.json();
-    if (Array.isArray(orgs) && orgs.length > 0) {
-      const org = orgs[0];
-      return org.name || org.uuid || null;
-    }
-  } catch (e) {
-    // best-effort only
-  }
-  return null;
-}
-
-async function handleDetect() {
-  detectBtn.disabled = true;
-  detectBtn.textContent = "...";
-  try {
-    const cookies = await getCurrentClaudeCookies();
-    if (findSessionCookie(cookies) === undefined || cookies.length === 0) {
-      showStatus("You're not logged into claude.ai in this browser right now.", "error");
-      return;
-    }
-    const info = await detectAccountInfo();
-    if (info) {
-      labelInput.value = info;
-      hideStatus();
-    } else {
-      showStatus("Couldn't auto-detect a name — type one manually.", "info");
-    }
-  } finally {
-    detectBtn.disabled = false;
-    detectBtn.textContent = "Detect";
-  }
-}
-
-async function handleSave() {
-  const label = labelInput.value.trim();
-  if (!label) {
-    showStatus("Give this login a label first.", "error");
-    return;
-  }
-
-  const cookies = await getCurrentClaudeCookies();
-  if (cookies.length === 0 || !findSessionCookie(cookies)) {
-    showStatus("No active claude.ai login found. Log in first, then save.", "error");
-    return;
-  }
-
-  const accounts = await loadAccounts();
-  if (accounts.some((account) => accountLabel(account).toLowerCase() === label.toLowerCase())) {
-    showStatus("An account with that label already exists.", "error");
-    return;
-  }
-
-  const sessionCookie = findSessionCookie(cookies);
-  accounts.push({
-    id: crypto.randomUUID(),
-    label,
-    sessionValue: sessionCookie ? sessionCookie.value : null,
-    cookies: cookies.map((c) => ({
-      name: c.name,
-      value: c.value,
-      domain: c.domain,
-      path: c.path,
-      secure: c.secure,
-      httpOnly: c.httpOnly,
-      sameSite: c.sameSite,
-      hostOnly: c.hostOnly,
-      session: c.session,
-      expirationDate: c.expirationDate,
-    })),
-    savedAt: Date.now(),
-  });
-
-  await saveAccounts(accounts);
-  labelInput.value = "";
-  showStatus(`Saved "${label}".`, "success");
-  render();
-}
-
-async function clearClaudeCookies() {
-  const cookies = await getCurrentClaudeCookies();
-  const results = await Promise.all(
-    cookies.map(async (c) => {
-      const removed = await chrome.cookies.remove({ url: cookieBaseUrl(c), name: c.name });
-      return { name: c.name, ok: Boolean(removed) };
-    })
-  );
-  return results;
-}
-
-async function applyAccountCookies(account) {
-  const results = [];
-  for (const cookie of account.cookies || []) {
-    let details = null;
-    try {
-      details = buildCookieSetDetails(cookie);
-      const set = await chrome.cookies.set(details);
-      results.push({ name: cookie.name, ok: Boolean(set), error: set ? null : "rejected by browser" });
-      if (!set && isImportantCookieName(cookie.name)) console.debug("Important cookie rejected", details);
-    } catch (e) {
-      results.push({ name: cookie && cookie.name ? cookie.name : "unknown", ok: false, error: e.message });
-      if (isImportantCookieName(cookie && cookie.name)) {
-        console.debug("Failed to set important cookie", cookie, details, e);
-      } else {
-        console.debug("Skipped non-essential cookie", cookie && cookie.name, e.message);
-      }
-    }
-  }
-  return results;
-}
-
-async function reloadClaudeTabs() {
-  const tabs = await chrome.tabs.query({ url: "*://*.claude.ai/*" });
-  if (tabs.length === 0) {
-    await chrome.tabs.create({ url: "https://claude.ai/" });
-    return;
-  }
-  for (const tab of tabs) {
-    // Navigate to a clean URL rather than reloading — if the tab was sitting
-    // on the /login?from=logout... redirect, a plain reload just repeats it.
-    await chrome.tabs.update(tab.id, { url: "https://claude.ai/", active: true });
-  }
-}
-
-async function handleSwitch(account) {
-  showStatus(`Switching to "${account.label}"...`, "info");
-  try {
-    await clearClaudeCookies();
-    const results = await applyAccountCookies(account);
-    await markAccountUsed(account.id);
-    await reloadClaudeTabs();
-
-    const failedImportant = results.filter((r) => !r.ok && isImportantCookieName(r.name));
-    const restored = results.filter((r) => r.ok).length;
-    if (failedImportant.length > 0) {
-      showStatus(
-        `Switched, but important cookies failed: ${failedImportant.map((f) => f.name).join(", ")}.`,
-        "error"
-      );
-    } else {
-      showStatus(`Switched to "${account.label}". Restored ${restored} cookies.`, "success");
-    }
-  } catch (e) {
-    console.error("Switch failed", e);
-    showStatus(`Switch failed: ${e.message}`, "error");
-  } finally {
-    render();
-  }
-}
-
-async function handleDelete(account) {
-  const accounts = await loadAccounts();
-  const next = accounts.filter((a) => a.id !== account.id);
-  await saveAccounts(next);
-  render();
-}
-
-async function handleRename(account, row) {
-  const infoEl = row.querySelector(".account-info");
-  infoEl.replaceChildren();
-  const input = document.createElement("input");
-  input.className = "rename-input";
-  input.value = account.label;
-  infoEl.appendChild(input);
-  input.focus();
-  input.select();
-
-  const commit = async () => {
-    const newLabel = input.value.trim();
-    if (newLabel && newLabel !== account.label) {
-      const accounts = await loadAccounts();
-      const target = accounts.find((a) => a.id === account.id);
-      if (target) {
-        target.label = newLabel;
-        await saveAccounts(accounts);
-      }
-    }
-    render();
-  };
-
-  input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") commit();
-    if (e.key === "Escape") render();
-  });
-  input.addEventListener("blur", commit);
-}
-
-function formatDate(ts) {
-  const d = new Date(ts);
-  return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
-}
-function formatDateTime(ts) {
-  if (!ts) return "never";
-  const d = new Date(ts);
-  return d.toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
+function ring(radius, percent, kind) {
+  const length = 2 * Math.PI * radius;
+  return [["rail", length], [`value ${kind} ${level(percent)}`, (length * Math.min(100, percent)) / 100]].map(([name, dash]) => {
+    const circle = document.createElementNS(SVG, "circle");
+    circle.setAttribute("class", name);
+    circle.setAttribute("cx", 50);
+    circle.setAttribute("cy", 50);
+    circle.setAttribute("r", radius);
+    circle.setAttribute("stroke-dasharray", `${dash} ${length}`);
+    // A round line end would draw a dot at 0%.
+    if (!dash) circle.setAttribute("visibility", "hidden");
+    return circle;
   });
 }
 
-function getCurrentAccount(accounts, currentValue) {
-  if (!currentValue) return null;
-  return accounts.find((account) => account.sessionValue === currentValue) || null;
+// Outer ring: session. Inner ring: week. Without usage data the rings stay empty and show the initials.
+function dial(a) {
+  const session = percentOf(a.usage?.session);
+  const week = percentOf(a.usage?.week);
+  const empty = a.expired || (session === null && week === null);
+  const svg = document.createElementNS(SVG, "svg");
+  svg.setAttribute("viewBox", "0 0 100 100");
+  svg.setAttribute("aria-hidden", "true");
+  if (empty) {
+    svg.append(...ring(45, 0, "session"));
+    return el("span", { className: "dial", "aria-hidden": "true" }, svg, el("span", { className: "initials", style: { "--c": a.color } }, initials(a.label)));
+  }
+  svg.append(...ring(45, session ?? 0, "session"), ...ring(34, week ?? 0, "week"));
+  return el("span", { className: "dial" }, svg, el("b", {}, `${session ?? week}%`));
 }
 
-function getOrgId(org) {
-  return org && (org.uuid || org.id || org.organization_uuid || org.organization_id);
+function tileLine(a) {
+  if (a.expired) return "Login expired";
+  const on = a.id === view.currentId;
+  const { session, week } = a.usage || {};
+  if (percentOf(session) >= 95) return resetText(session);
+  if (percentOf(week) >= 95) return `Week ${resetText(week).toLowerCase()}`;
+  if (on) return "Active";
+  if (percentOf(week) >= 80) return "Week almost used up";
+  return a.note || a.plan || shown(a.email) || "Saved login";
 }
 
-function normalizePercent(value) {
-  if (typeof value !== "number" || Number.isNaN(value)) return null;
-  const pct = value > 0 && value <= 1 ? value * 100 : value;
-  return Math.max(0, Math.min(999, pct));
+function tile(a, index) {
+  const on = a.id === view.currentId;
+  const node = el("div", {
+    className: `tile${on ? " on" : ""}${a.expired ? " expired" : ""}`, draggable: true,
+    onmouseenter: () => renderDetails(a), onmouseleave: () => renderDetails(),
+    ondragstart: (e) => { dragged = a.id; e.dataTransfer.effectAllowed = "move"; node.classList.add("dragging"); },
+    ondragend: () => { dragged = null; node.classList.remove("dragging"); },
+    ondragover: (e) => { if (dragged && dragged !== a.id) { e.preventDefault(); node.classList.add("over"); } },
+    ondragleave: () => node.classList.remove("over"),
+    ondrop: (e) => { e.preventDefault(); move(dragged, index); },
+  },
+    el("button", {
+      type: "button", className: "pick", "aria-current": String(on), disabled: busy,
+      title: on ? "This account is active" : `Switch to ${a.label}${index < 9 ? ` (press ${index + 1})` : ""}`,
+      onclick: () => { if (!on) switchTo(a.id); },
+      onfocus: () => renderDetails(a), onblur: () => renderDetails(),
+      onkeydown: async (e) => {
+        const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key];
+        if (!e.altKey || !step) return;
+        e.preventDefault();
+        await move(a.id, index + step);
+        document.querySelectorAll(".pick")[view.accounts.findIndex((x) => x.id === a.id)]?.focus();
+      },
+    }, dial(a), el("strong", {}, a.label), el("span", { className: "line" }, tileLine(a))),
+    index < 9 ? el("kbd", { "aria-hidden": "true" }, String(index + 1)) : null,
+    icon("edit", `Edit ${a.label}`, () => openEditor(a.id)));
+  return node;
 }
 
-function getBucketPercent(bucket) {
+// Puts an account at the given place.
+async function move(id, place) {
+  const ids = view.accounts.map((a) => a.id);
+  if (!ids.includes(id) || place < 0 || place >= ids.length) return;
+  ids.splice(ids.indexOf(id), 1);
+  ids.splice(place, 0, id);
+  await call("reorder", { service: view.service, ids });
+  await reload();
+}
+
+// The wide tile on top when the open login belongs to no saved account.
+function openLogin() {
+  const service = view.services.find((s) => s.id === view.service).name;
+  const wide = (title, text, ...more) => el("section", { className: "wide" }, el("strong", {}, title), el("p", {}, text), ...more);
+  if (!view.signedIn) {
+    return wide(`Not signed in to ${service}`,
+      view.accounts.length ? "Pick an account, or sign in on the site with another one." : `Sign in to ${service}, then open this popup to save the login.`);
+  }
+  if (checking) return wide("Checking your login", `Asking ${service} who is signed in.`);
+  const name = el("input", { type: "text", id: "newName", "aria-label": "Account name", placeholder: "Name, e.g. Work", maxLength: 40, value: (who?.name || shown(who?.email) || "").slice(0, 40) });
+  return wide("This login is not saved yet", shown(who?.email) ? `Signed in as ${who.email}` : "Give it a name to keep it.",
+    el("form", {
+      onsubmit: async (e) => {
+        e.preventDefault();
+        try {
+          await call("save", { service: view.service, label: name.value });
+          notice("");
+          await reload();
+          sync();
+        } catch (err) {
+          notice(err.message);
+        }
+      },
+    }, name, el("button", { className: "btn main" }, "Save")));
+}
+
+// ---------- details below the tiles ----------
+function detailRow(name, kind, bucket) {
   if (!bucket) return null;
-  return normalizePercent(bucket.utilization_pct ?? bucket.utilization ?? bucket.percent_used);
+  const percent = percentOf(bucket);
+  return el("div", { className: "detail" },
+    el("i", { className: `${kind} ${level(percent)}` }), el("span", {}, name), el("b", {}, `${percent}%`), el("span", { className: "when" }, resetText(bucket)));
 }
 
-function getBucketReset(bucket) {
-  return bucket && (bucket.resets_at || bucket.reset_at || bucket.next_reset_at);
+function noUsageText() {
+  const service = view.services.find((s) => s.id === view.service);
+  return service.hasUsage ? "No usage data yet." : `${service.name} does not share usage data.`;
 }
 
-function formatPercent(value) {
-  if (value === null) return "--";
-  return `${Math.round(value)}%`;
+// Shows the account under the pointer, otherwise the active one.
+function renderDetails(pointed) {
+  const a = pointed || view.accounts.find((x) => x.id === view.currentId);
+  $("details").hidden = !a || Boolean(editing);
+  if (!a) return;
+  const on = a.id === view.currentId;
+  const about = [a.note, shown(a.email), a.plan].filter(Boolean).join(", ") || a.label;
+  $("details").replaceChildren(
+    el("div", { className: "about" },
+      el("span", { title: about }, about),
+      on ? icon("refresh", "Refresh", () => sync(), checking ? "busy" : "") : el("span", { className: "age" }, a.usage ? ago(a.usage.at) : "")),
+    ...(a.expired
+      ? [el("p", {}, on ? "This login has expired. Sign in again on the site, then open this popup." : "This login has expired. Sign in to it again on the site.")]
+      : a.usage
+        ? [detailRow(a.usage.session?.name || "Session", "session", a.usage.session), detailRow(a.usage.week?.name || "Week", "week", a.usage.week)].filter(Boolean)
+        : [el("p", { className: "hint" }, noUsageText())]),
+  );
 }
 
-function formatReset(value) {
-  if (!value) return "--";
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return "--";
-  return d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
-}
-
-function formatMoney(value, currency) {
-  if (typeof value !== "number" || Number.isNaN(value)) return "--";
-  const amount = Math.abs(value) >= 1000 ? value / 100 : value;
-  return new Intl.NumberFormat(undefined, {
-    style: "currency",
-    currency: currency || "USD",
-    maximumFractionDigits: 2,
-  }).format(amount);
-}function setUsageCard(el, value, pct) {
-  const card = el.closest(".usage-card");
-  el.textContent = value;
-  card.classList.remove("ok", "warn", "danger", "muted");
-  if (pct === null) {
-    card.classList.add("muted");
-  } else if (pct >= 90) {
-    card.classList.add("danger");
-  } else if (pct >= 70) {
-    card.classList.add("warn");
-  } else {
-    card.classList.add("ok");
-  }
-}
-
-async function fetchJson(url, label) {
-  const res = await fetch(url, { credentials: "include" });
-  if (!res.ok) throw new Error(`${label} failed (${res.status})`);
-  return res.json();
-}
-
-async function fetchOptionalJson(url) {
-  try {
-    return await fetchJson(url, url);
-  } catch (e) {
-    return null;
-  }
-}
-
-async function fetchClaudeUsage() {
-  const orgs = await fetchJson("https://claude.ai/api/organizations", "organizations");
-  const org = Array.isArray(orgs) ? orgs.find(getOrgId) : orgs;
-  const orgId = getOrgId(org);
-  if (!orgId) throw new Error("no organization id found");
-
-  const base = `https://claude.ai/api/organizations/${orgId}`;
-  const usage = await fetchJson(`${base}/usage`, "usage");
-
-  return { org, usage };
-}
-
-async function updateUsageSummary(currentCookies) {
-  if (currentCookies.length === 0 || !findSessionCookie(currentCookies)) {
-    setUsageCard(activeAccountValue, "--", null);
-    setUsageCard(savedAccountsValue, "--", null);
-    setUsageCard(storageUsageValue, "--", null);
-return;
-  }
-
-  refreshUsageBtn.disabled = true;
-  try {
-    const { usage } = await fetchClaudeUsage();
-    const sessionPct = getBucketPercent(usage.five_hour);
-    const weeklyPct = getBucketPercent(usage.seven_day);
-    const reset = getBucketReset(usage.five_hour) || getBucketReset(usage.seven_day);
-
-    setUsageCard(activeAccountValue, formatPercent(sessionPct), sessionPct);
-    setUsageCard(savedAccountsValue, formatPercent(weeklyPct), weeklyPct);
-    setUsageCard(storageUsageValue, formatReset(reset), null);
-} catch (e) {
-    setUsageCard(activeAccountValue, "--", null);
-    setUsageCard(savedAccountsValue, "--", null);
-    setUsageCard(storageUsageValue, "--", null);
-} finally {
-    refreshUsageBtn.disabled = false;
-  }
-}
-
-async function markAccountUsed(accountId) {
-  const accounts = await loadAccounts();
-  const target = accounts.find((a) => a.id === accountId);
-  if (!target) return;
-
-  target.usage = target.usage || {};
-  target.usage.switches = (target.usage.switches || 0) + 1;
-  target.usage.lastSwitchedAt = Date.now();
-  await saveAccounts(accounts);
-}
-async function render() {
-  const [accounts, currentCookies] = await Promise.all([
-    loadAccounts(),
-    getCurrentClaudeCookies(),
-  ]);
-  const currentSession = findSessionCookie(currentCookies);
-  const currentValue = currentSession ? currentSession.value : null;
-
-    const currentAccount = getCurrentAccount(accounts, currentValue);
-
-  await updateUsageSummary(currentCookies);
-  listEl.replaceChildren();
-  emptyStateEl.classList.toggle("hidden", accounts.length > 0);
-
-  for (const account of accounts.filter((account) => accountLabel(account)).slice().sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0))) {
-    const li = document.createElement("li");
-    li.className = "account-row";
-
-    const isCurrent = currentValue && account.sessionValue === currentValue;
-
-    const info = document.createElement("div");
-    info.className = "account-info";
-
-    const labelRow = document.createElement("div");
-    labelRow.className = "account-label";
-    if (isCurrent) {
-      const dot = document.createElement("span");
-      dot.className = "current-dot";
-      labelRow.appendChild(dot);
+// ---------- editor ----------
+function editor(a) {
+  let color = a.color;
+  const name = el("input", { type: "text", id: "editName", value: a.label, maxLength: 40 });
+  const note = el("input", { type: "text", id: "editNote", value: a.note || "", maxLength: 80, placeholder: "Optional, e.g. billed until March" });
+  const problem = el("p", { className: "error", role: "alert", hidden: true });
+  const attempt = async (op, args) => {
+    try {
+      await call(op, args);
+      editing = null;
+      await reload();
+    } catch (e) {
+      problem.textContent = e.message;
+      problem.hidden = false;
     }
-    labelRow.appendChild(document.createTextNode(accountLabel(account)));
+  };
+  const swatches = COLORS.map((c, i) =>
+    el("button", {
+      type: "button", "aria-label": `Color ${i + 1}`, "aria-pressed": String(c === color), style: { "--c": c },
+      onclick: (e) => {
+        color = c;
+        for (const s of swatches) s.setAttribute("aria-pressed", String(s === e.currentTarget));
+      },
+    }));
+  const del = el("button", {
+    type: "button", className: "btn quiet",
+    onclick: () => {
+      if (del.dataset.sure) return attempt("remove", { id: a.id });
+      del.dataset.sure = "1";
+      del.textContent = "Delete for good?";
+      del.classList.add("error");
+    },
+  }, "Delete");
+  const close = () => { editing = null; render(); };
+  return el("form", {
+    className: "editor",
+    onsubmit: (e) => { e.preventDefault(); attempt("edit", { id: a.id, label: name.value, note: note.value, color }); },
+    onkeydown: (e) => { if (e.key === "Escape") { e.preventDefault(); close(); } },
+  },
+    el("label", {}, "Name", name),
+    el("label", {}, "Note", note),
+    el("div", { className: "label" }, "Color on the toolbar icon", el("div", { className: "swatches", role: "group", "aria-label": "Color on the toolbar icon" }, ...swatches)),
+    problem,
+    el("div", { className: "buttons" },
+      el("button", { className: "btn main" }, "Save"),
+      el("button", { type: "button", className: "btn", onclick: close }, "Cancel"),
+      a.id !== view.currentId && view.signedIn && !view.currentId
+        ? el("button", { type: "button", className: "btn", onclick: () => attempt("relink", { id: a.id }) }, "Use the open login")
+        : null,
+      del));
+}
 
-    const metaRow = document.createElement("div");
-    metaRow.className = "account-meta";
-    metaRow.textContent = `${isCurrent ? "Current - " : ""}Saved ${formatDate(account.savedAt)} - ${(account.cookies || []).length} cookies`;
+// ---------- page ----------
+const currentView = () => ["usage", "settings"].find((v) => location.hash === `#${v}`) || "accounts";
+const TITLES = { accounts: "Your accounts", usage: "Usage", settings: "Settings" };
 
-    info.appendChild(labelRow);
-    info.appendChild(metaRow);
+function render() {
+  $("unlock").hidden = !view.locked;
+  $("app").hidden = view.locked;
+  if (view.locked) return $("passphrase").focus();
 
-    const switchBtn = document.createElement("button");
-    switchBtn.className = "primary";
-    switchBtn.textContent = isCurrent ? "Active" : "Switch";
-    switchBtn.disabled = Boolean(isCurrent);
-    switchBtn.addEventListener("click", () => handleSwitch(account));
+  const active = currentView();
+  const home = active === "accounts";
+  for (const name of Object.keys(TITLES)) $(`view-${name}`).hidden = name !== active;
+  $("title").textContent = TITLES[active];
+  $("app").classList.toggle("page", !home);
+  $("back").hidden = home;
+  $("logo").hidden = !home;
+  $("toUsage").hidden = $("toSettings").hidden = !home;
+  $("copy").hidden = !home || !view.canCopyChat;
+  if (!home) $("details").hidden = true;
+  if (active === "usage") return renderUsage($("view-usage"), view);
+  if (active === "settings") return renderSettings(view);
 
-    const renameBtn = document.createElement("button");
-    renameBtn.className = "icon-btn";
-    renameBtn.title = "Rename";
-    renameBtn.textContent = "✎";
-    renameBtn.addEventListener("click", () => handleRename(account, li));
+  const services = view.services.filter((s) => s.enabled);
+  $("services").hidden = services.length < 2;
+  $("services").replaceChildren(...services.map((s) =>
+    el("button", { type: "button", "aria-pressed": String(s.id === view.service), onclick: () => openService(s.id) }, s.name)));
 
-    const deleteBtn = document.createElement("button");
-    deleteBtn.className = "icon-btn";
-    deleteBtn.title = "Delete";
-    deleteBtn.textContent = "🗑";
-    deleteBtn.addEventListener("click", () => {
-      if (confirm(`Delete saved account "${account.label}"?`)) {
-        handleDelete(account);
-      }
-    });
+  const many = view.accounts.length > 4;
+  // With an even number of tiles there is no gap to fill, so the button becomes a slim row.
+  const slim = many || view.accounts.length % 2 === 0;
+  $("grid").classList.toggle("many", many);
+  $("grid").replaceChildren(
+    ...(view.currentId ? [] : [openLogin()]),
+    ...view.accounts.map((a, i) => (editing === a.id ? editor(a) : tile(a, i))),
+    ...(view.signedIn ? [el("button", { type: "button", id: "add", className: slim ? "slim" : "", disabled: busy, onclick: addAccount }, "Add account")] : []));
+  renderDetails();
+}
 
-    li.appendChild(info);
-    li.appendChild(switchBtn);
-    li.appendChild(renameBtn);
-    li.appendChild(deleteBtn);
-    listEl.appendChild(li);
+// ---------- actions ----------
+async function reload(service = view?.service) {
+  view = await call("overview", { service });
+  render();
+}
+
+async function sync() {
+  const mine = ++round;
+  checking = true;
+  if (!editing && currentView() === "accounts") render();
+  const result = await call("sync", { service: view.service }).catch(() => ({ who: null }));
+  if (mine !== round) return;
+  who = result.who;
+  checking = false;
+  const fresh = await call("overview", { service: view.service });
+  if (mine !== round) return;
+  view = fresh;
+  // Redrawing would throw away what is being typed.
+  if (!editing) render();
+}
+
+async function openService(id) {
+  round++;
+  editing = null;
+  who = null;
+  notice("");
+  await chrome.storage.local.set({ lastService: id });
+  checking = true;
+  await reload(id);
+  sync();
+}
+
+function openEditor(id) {
+  editing = id;
+  render();
+  $("editName").select();
+  document.querySelector(".editor").scrollIntoView({ block: "nearest" });
+}
+
+async function copyChat() {
+  try {
+    const chat = await call("copyChat");
+    await navigator.clipboard.writeText(chat.text);
+    notice(`Copied ${chat.count} messages from "${chat.title}". Paste them into a new chat to continue there.`);
+  } catch (e) {
+    notice(e.message);
   }
 }
 
-saveBtn.addEventListener("click", handleSave);
-detectBtn.addEventListener("click", handleDetect);
-refreshUsageBtn.addEventListener("click", render);
-labelInput.addEventListener("keydown", (e) => {
-  if (e.key === "Enter") handleSave();
+function askAboutUnsaved(op, args, done) {
+  notice("The login you are using now is not saved. If you continue, you will have to sign in to it again.",
+    el("button", { type: "button", className: "btn main", onclick: () => { notice(""); $("newName")?.focus(); } }, "Save it first"),
+    el("button", { type: "button", className: "btn", onclick: () => leaveLogin(op, { ...args, discard: true }, done) }, "Continue"));
+}
+
+async function leaveLogin(op, args, done) {
+  round++;
+  checking = false;
+  editing = null;
+  busy = true;
+  render();
+  try {
+    await call(op, args);
+    busy = false;
+    who = null;
+    notice(done || "");
+    await reload();
+    if (op === "switchTo") sync();
+  } catch (e) {
+    busy = false;
+    await reload();
+    if (e.code === "unsaved") askAboutUnsaved(op, args, done);
+    else notice(e.message);
+  }
+}
+
+const switchTo = (id) => leaveLogin("switchTo", { id });
+const addAccount = () =>
+  leaveLogin("startNew", { service: view.service }, "Sign in with the other account, then open this popup to save it.");
+
+async function start() {
+  document.body.classList.toggle("in-tab", new URLSearchParams(location.search).has("tab"));
+  const { lastService } = await chrome.storage.local.get("lastService");
+  // A switch from the right-click menu or a notification that needs an answer.
+  const { pending } = await chrome.storage.session.get("pending");
+  checking = true;
+  await reload(lastService);
+  if (view.locked) return;
+  await sync();
+  if (!pending) return;
+  await chrome.storage.session.remove("pending");
+  await chrome.action.setBadgeText({ text: "" });
+  if (pending.code === "unsaved") askAboutUnsaved("switchTo", { id: pending.id });
+  else if (pending.code === "locked") switchTo(pending.id);
+  else notice(pending.error);
+}
+
+$("toUsage").addEventListener("click", () => { location.hash = "usage"; });
+$("toSettings").addEventListener("click", () => { location.hash = "settings"; });
+$("back").addEventListener("click", () => { location.hash = "accounts"; });
+$("copy").addEventListener("click", copyChat);
+window.addEventListener("hashchange", () => { editing = null; notice(""); reload(); });
+$("unlock").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try {
+    await call("unlock", { passphrase: $("passphrase").value });
+    $("passphrase").value = "";
+    $("unlockError").hidden = true;
+    start();
+  } catch (err) {
+    $("unlockError").textContent = err.message;
+    $("unlockError").hidden = false;
+    $("passphrase").select();
+  }
+});
+document.addEventListener("keydown", (e) => {
+  if (!view || view.locked || busy || currentView() !== "accounts") return;
+  if (e.ctrlKey || e.altKey || e.metaKey || e.target.matches("input")) return;
+  const account = /^[1-9]$/.test(e.key) && view.accounts[e.key - 1];
+  if (account && account.id !== view.currentId) switchTo(account.id);
 });
 
-render();
+initSettings(() => reload());
+start();

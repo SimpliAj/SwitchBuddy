@@ -1,69 +1,83 @@
-﻿<!doctype html>
-<html>
+<!doctype html>
+<html lang="en">
 <head>
-  <meta charset="utf-8" />
+  <meta charset="utf-8">
   <title>Claude Account Switcher</title>
-  <link rel="stylesheet" href="popup.css" />
+  <link rel="stylesheet" href="popup.css">
 </head>
 <body>
-  <main class="shell">
-    <header class="app-header">
-      <div class="brand">
-        <img src="icons/icon48.png" alt="" width="28" height="28" />
-        <div>
-          <h1>Claude Switcher</h1>
-          <p>Accounts and usage</p>
-        </div>
-      </div>
+  <form id="unlock" hidden>
+    <img src="icons/logo.svg" alt="" width="64" height="64">
+    <h1>Your saved logins are locked</h1>
+    <input id="passphrase" type="password" aria-label="Passphrase" placeholder="Passphrase" autocomplete="current-password">
+    <p id="unlockError" class="error" role="alert" hidden></p>
+    <button class="btn main">Unlock</button>
+  </form>
+
+  <div id="app" hidden>
+    <header>
+      <button id="back" class="icon" title="Back to your accounts" aria-label="Back to your accounts"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <img id="logo" src="icons/logo.svg" alt="" width="28" height="28">
+      <h1 id="title"></h1>
+      <button id="toUsage" class="link">Usage</button>
+      <button id="toSettings" class="link">Settings</button>
     </header>
 
-    <div id="status" class="status hidden"></div>
+    <div id="notice" role="status" hidden></div>
 
-    <section class="usage-panel" aria-label="Usage summary">
-      <div class="section-head">
-        <h2>Claude Usage</h2>
-        <button id="refreshUsageBtn" class="icon-btn refresh-btn" title="Refresh usage">Refresh</button>
-      </div>
-      <div class="usage-grid">
-        <div class="usage-card">
-          <span class="usage-value" id="activeAccountValue">--</span>
-          <span class="usage-label">Session</span>
-        </div>
-        <div class="usage-card">
-          <span class="usage-value" id="savedAccountsValue">--</span>
-          <span class="usage-label">Weekly</span>
-        </div>
-        <div class="usage-card">
-          <span class="usage-value" id="storageUsageValue">--</span>
-          <span class="usage-label">Reset</span>
-        </div>
-      </div>
-    </section>
+    <main id="view-accounts" class="view">
+      <div id="services" role="group" aria-label="Service"></div>
+      <div id="grid"></div>
+    </main>
 
-    <section class="add-account" aria-label="Save account">
-      <div class="section-head compact">
-        <h2>Save Login</h2>
-      </div>
-      <input id="labelInput" type="text" placeholder="Label, e.g. Work" maxlength="40" />
-      <div class="add-row">
-        <button id="detectBtn" class="secondary" title="Try to read the email/org of the current login">Detect</button>
-        <button id="saveBtn" class="primary">Save current login</button>
-      </div>
-    </section>
+    <main id="view-usage" class="view" hidden></main>
 
-    <section class="accounts-section" aria-label="Saved accounts">
-      <div class="section-head compact">
-        <h2>Saved Accounts</h2>
+    <main id="view-settings" class="view" hidden>
+      <h2 class="group">Services</h2>
+      <div id="serviceRows" class="box"></div>
+
+      <h2 class="group">Usage</h2>
+      <div class="box">
+        <div class="row"><span>Tell me when a limit resets<small>For accounts that were at 80% or more</small></span><button id="notify" class="switch" role="switch" aria-label="Tell me when a limit resets"></button></div>
+        <div class="row"><span>Keep usage up to date<small>Checks the active account every 30 minutes, even when this popup is closed</small></span><button id="background" class="switch" role="switch" aria-label="Keep usage up to date"></button></div>
       </div>
-      <ul id="accountList"></ul>
-      <p id="emptyState" class="empty hidden">No saved accounts yet. Log into claude.ai, then click "Save current login".</p>
-    </section>
 
-    <footer>
-      <span>Cookies are stored locally in this browser only.</span>
-    </footer>
-  </main>
+      <h2 class="group">Privacy</h2>
+      <div class="box">
+        <div class="row"><span>Hide email addresses<small>Useful when you share your screen</small></span><button id="hideEmail" class="switch" role="switch" aria-label="Hide email addresses"></button></div>
+      </div>
 
-  <script src="popup.js"></script>
+      <h2 class="group">Passphrase</h2>
+      <div class="box">
+        <p id="vaultHint" class="row"></p>
+        <form id="vaultForm" class="row stack">
+          <input id="vaultPass" type="password" aria-label="New passphrase" autocomplete="new-password">
+          <input id="vaultRepeat" type="password" aria-label="Repeat passphrase" placeholder="Repeat it" autocomplete="new-password">
+          <div class="buttons"><button class="btn" id="vaultSave"></button><button type="button" class="btn quiet" id="vaultRemove">Remove</button><button type="button" class="btn quiet" id="lock">Lock now</button></div>
+          <p id="vaultMessage" class="message" role="status"></p>
+        </form>
+        <div class="row" id="autolockRow"><label for="autolock">Lock when not used for</label>
+          <select id="autolock"><option value="0">Never</option><option value="15">15 minutes</option><option value="60">1 hour</option><option value="240">4 hours</option></select></div>
+      </div>
+
+      <h2 class="group">Backup</h2>
+      <div class="box">
+        <form id="backupForm" class="row stack">
+          <p>All saved logins in one encrypted file. Anyone with the file and its passphrase can use your accounts.</p>
+          <input id="backupPass" type="password" aria-label="Passphrase for the file" placeholder="Passphrase for the file" autocomplete="off">
+          <div class="buttons"><button class="btn" value="export">Save backup</button><button class="btn quiet" value="import">Restore backup</button></div>
+          <input id="backupFile" type="file" accept=".json" hidden>
+          <p id="backupMessage" class="message" role="status"></p>
+        </form>
+      </div>
+
+      <h2 class="group">Keyboard</h2>
+      <div class="box"><div class="row"><span>Shortcut to open the switcher<small>Then press the number of an account</small></span><button id="shortcuts" class="btn">Change</button></div></div>
+    </main>
+
+    <div id="details"></div>
+    <button id="copy" class="btn" title="Copies the open chat as text, to continue it elsewhere">Copy open chat</button>
+  </div>
+  <script type="module" src="popup.js"></script>
 </body>
 </html>

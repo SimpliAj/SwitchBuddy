@@ -1,49 +1,76 @@
-# Claude Account Switcher
+<p align="center"><img src="icons/logo.svg" width="120" alt=""></p>
+<h1 align="center">Claude Account Switcher</h1>
+<p align="center">Switch between your claude.ai accounts with one click and see the usage of each.</p>
+<p align="center"><a href="https://chromewebstore.google.com/detail/claude-account-switcher/nipfdggnhjljnipjigkambojahmdjmpp"><b>Install from the Chrome Web Store</b></a></p>
 
-A small Chrome extension for people who juggle multiple [claude.ai](https://claude.ai) accounts. It snapshots the browser cookies for a logged-in account and lets you swap between saved accounts with one click — no manual logout/login required.
+![The popup with four accounts and their usage rings](docs/accounts.png)
 
-# Chrome Extension Download:
-https://chromewebstore.google.com/detail/claude-account-switcher/nipfdggnhjljnipjigkambojahmdjmpp?authuser=0&hl=de
+## Features
 
-## How it works
+- **Switch with one click or one key.** Open the popup with Alt+Shift+A and press the number on an account. You can also right-click the toolbar icon.
+- **See the usage of every account.** The outer ring is the session, the inner ring is the week. A chart shows the last seven days.
+- **Return to your last chat.** Each account reopens the page you last had open.
+- **Keep your logins safe.** The extension warns you before it replaces a login you have not saved, and restores the old login if a switch fails.
+- **Encrypt them if you like.** Set a passphrase, with an automatic lock. Backups are always encrypted.
+- **Hide email addresses** when you share your screen.
+- **Get a notification when a limit resets.** Optional, for limits that were at 80% or more.
+- **Copy the open Claude chat as text** to continue it somewhere else.
+- **Add names, notes and colors**, and drag accounts into your own order.
 
-Claude.ai (like most web apps) tracks your login via cookies on the `claude.ai` domain. This extension:
+### Other services
 
-1. **Save current login** — reads all `claude.ai` cookies via the `chrome.cookies` API and stores them locally, under a label you choose.
-2. **Switch** — clears the current `claude.ai` cookies, writes back the cookies saved for the chosen account, and reloads any open `claude.ai` tabs.
+Turn them on in the settings. Chrome asks for access only then.
 
-It's effectively an automated logout-of-one / login-as-another, without needing your password or 2FA each time.
+| Service | Switching | Usage |
+|---|---|---|
+| Claude | Yes | Session and week |
+| ChatGPT | Yes | Codex limits only. ChatGPT does not share the limits of normal chats. |
+| Perplexity, Grok, Mistral | Beta | Not available |
 
-## Install
+## How to use it
 
-1. Download/clone this repo.
-2. Open `chrome://extensions` in Chrome.
-3. Enable **Developer mode** (top right).
-4. Click **Load unpacked** and select this folder.
+1. Sign in to claude.ai, open the popup and save the login.
+2. Click **Add account**. This clears the login in this browser only.
+3. Sign in with the next account and save it too.
 
-## Usage
+Do not use the site's own "Log out" for saved accounts. It can end the session on the server, and then the saved login stops working.
 
-1. Log into claude.ai with one account.
-2. Click the extension icon, type a label (e.g. "Work"), and click **Save current login**.
-   - Optionally click **Detect** first — it tries to auto-fill the label from the account's organization name.
-3. Log out and into another account, save it under a different label.
-4. From then on, click the extension icon and hit **Switch** next to any saved account to jump straight to it.
+## Limits
 
-## Notes & limitations
+- One account per service is active in a Chrome profile at a time.
+- A service can end a session at any time. Sign in again, and the saved account is updated.
+- Usage is measured while an account is active. For the others you see the last known numbers.
+- Without a passphrase, saved logins are stored unencrypted in your Chrome profile.
 
-- Cookies are stored in `chrome.storage.local` — locally on your machine only, never synced. That said, it's stored **unencrypted**, so only use this on a computer you trust.
-- This works by replaying session cookies. Some login methods (e.g. certain SSO/OAuth flows) tie session validity to more than just cookies and may periodically invalidate replayed sessions — if a saved account stops working, re-save it after logging in fresh.
-- No data leaves your browser; there's no backend, telemetry, or external server involved.
+## Privacy
 
-## Permissions used
+Everything stays in your browser. There is no server and no tracking. The extension talks only to the services you use. Details are in [PRIVACY.md](PRIVACY.md).
 
 | Permission | Why |
 |---|---|
-| `cookies` | Read/write session cookies for `claude.ai` |
-| `storage` | Persist saved account snapshots locally |
-| `tabs` | Find and reload/navigate open `claude.ai` tabs after switching |
-| `host_permissions` (`https://*.claude.ai/*`) | Scope cookie access and the auto-detect fetch to claude.ai only |
+| `cookies` | Save and restore the login of the services you use |
+| `storage` | Keep saved accounts on this computer |
+| `alarms` | Update usage every 30 minutes, reset alerts, automatic lock |
+| `contextMenus` | The right-click menu of the toolbar icon |
+| Access to `claude.ai` | Switch accounts, reload open tabs, read usage |
+| `notifications` (optional) | Reset alerts, only after you turn them on |
+| Access to other services (optional) | The same as for Claude, only after you turn a service on |
+
+## Install from source
+
+1. Download this repository.
+2. Open `chrome://extensions` and turn on **Developer mode**.
+3. Click **Load unpacked** and select the folder.
+
+The code is plain JavaScript without dependencies or a build step.
+
+| File | Content |
+|---|---|
+| `core.js` | Switching, saving, encryption, backup, alerts |
+| `services.js` | What differs between the services |
+| `popup.js`, `usage.js`, `settings.js` | The three pages of the popup |
+| `vault.js` | Encryption with AES-256-GCM and PBKDF2 |
 
 ## License
 
-MIT
+MIT. This is an independent project. It is not affiliated with Anthropic, OpenAI, Perplexity, xAI or Mistral AI.
