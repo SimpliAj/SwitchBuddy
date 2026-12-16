@@ -248,7 +248,7 @@ function editor(a) {
 
 // ---------- page ----------
 const currentView = () => ["usage", "settings"].find((v) => location.hash === `#${v}`) || "accounts";
-const TITLES = { accounts: "Your accounts", usage: "Usage", settings: "Settings" };
+const TITLES = { accounts: "SwitchBuddy", usage: "Usage", settings: "Settings" };
 
 function render() {
   $("unlock").hidden = !view.locked;

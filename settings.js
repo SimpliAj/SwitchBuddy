@@ -101,7 +101,7 @@ export function initSettings(reloadPage) {
     attempt("backupMessage", async () => {
       const backup = await call("exportBackup", { passphrase: $("backupPass").value });
       const url = URL.createObjectURL(new Blob([JSON.stringify(backup)], { type: "application/json" }));
-      el("a", { href: url, download: `claude-account-switcher-backup-${new Date().toISOString().slice(0, 10)}.json` }).click();
+      el("a", { href: url, download: `switchbuddy-backup-${new Date().toISOString().slice(0, 10)}.json` }).click();
       setTimeout(() => URL.revokeObjectURL(url), 10000);
       $("backupForm").reset();
       return "Backup saved.";
@@ -115,7 +115,7 @@ export function initSettings(reloadPage) {
       try {
         backup = JSON.parse(await file.text());
       } catch {
-        throw new Error("This file is not a Claude Account Switcher backup.");
+        throw new Error("This file is not a SwitchBuddy backup.");
       } finally {
         $("backupFile").value = "";
       }

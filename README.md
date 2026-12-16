@@ -1,6 +1,6 @@
 <p align="center"><img src="icons/logo.svg" width="120" alt=""></p>
-<h1 align="center">Claude Account Switcher</h1>
-<p align="center">Switch between your claude.ai accounts with one click and see the usage of each.</p>
+<h1 align="center">SwitchBuddy</h1>
+<p align="center">Switch between your claude.ai accounts with one click and see the usage of each. Works with ChatGPT too.<br>Formerly Claude Account Switcher.</p>
 <p align="center"><a href="https://chromewebstore.google.com/detail/claude-account-switcher/nipfdggnhjljnipjigkambojahmdjmpp"><b>Install from the Chrome Web Store</b></a></p>
 
 ![The popup with four accounts and their usage rings](docs/accounts.png)

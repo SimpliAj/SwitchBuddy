@@ -660,7 +660,7 @@ function cleanImport(raw) {
 
 const importBackup = ({ passphrase, backup }) =>
   locked(async () => {
-    if (backup?.format !== BACKUP_FORMAT) throw new UserError("This file is not a Claude Account Switcher backup.");
+    if (backup?.format !== BACKUP_FORMAT) throw new UserError("This file is not a SwitchBuddy backup.");
     const state = await load();
     const key = await requireUnlocked(state);
     let list;

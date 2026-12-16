@@ -1,8 +1,8 @@
-# Privacy Policy – Claude Account Switcher
+# Privacy Policy – SwitchBuddy
 
 Last updated: December 16, 2026
 
-This privacy policy applies to the browser extension **Claude Account Switcher** ("the extension"). The extension is an unofficial, independently developed tool and is not affiliated with, endorsed by, or sponsored by Anthropic, OpenAI, Perplexity, xAI or Mistral AI.
+This privacy policy applies to the browser extension **SwitchBuddy** ("the extension"). The extension is an unofficial, independently developed tool and is not affiliated with, endorsed by, or sponsored by Anthropic, OpenAI, Perplexity, xAI or Mistral AI.
 
 ## 1. Data Controller
 

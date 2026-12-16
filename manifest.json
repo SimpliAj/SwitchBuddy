@@ -1,6 +1,7 @@
 {
   "manifest_version": 3,
-  "name": "Claude Account Switcher",
+  "name": "SwitchBuddy: Account Switcher for Claude & ChatGPT",
+  "short_name": "SwitchBuddy",
   "version": "2.0.0",
   "description": "Switch between your Claude logins with one click and see the usage of each. Also works with ChatGPT.",
   "minimum_chrome_version": "116",
