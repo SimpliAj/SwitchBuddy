@@ -129,5 +129,6 @@ export function initSettings(reloadPage) {
       return `${r.added} added, ${r.updated} updated, ${r.skipped} skipped because they were older or unusable.`;
     }));
 
-  $("shortcuts").addEventListener("click", () => chrome.tabs.create({ url: "chrome://extensions/shortcuts" }));
+  // Firefox has its own shortcut page and does not let extensions open chrome:// pages.
+  $("shortcuts").addEventListener("click", () => (chrome.commands?.openShortcutSettings ? chrome.commands.openShortcutSettings() : chrome.tabs.create({ url: "chrome://extensions/shortcuts" })));
 }
