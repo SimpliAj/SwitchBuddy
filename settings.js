@@ -30,6 +30,7 @@ export function renderSettings(next) {
   setSwitch($("notify"), view.settings.notify && view.canNotify);
   setSwitch($("background"), view.settings.background);
   setSwitch($("hideEmail"), view.settings.hideEmail);
+  setSwitch($("whatsNew"), view.settings.whatsNew);
   $("autolock").value = String(view.settings.autolock);
 
   $("vaultHint").textContent = view.hasPassphrase
@@ -64,6 +65,10 @@ export function initSettings(reloadPage) {
   });
   $("hideEmail").addEventListener("click", async () => {
     await call("setSettings", { hideEmail: !view.settings.hideEmail });
+    await reload();
+  });
+  $("whatsNew").addEventListener("click", async () => {
+    await call("setSettings", { whatsNew: !view.settings.whatsNew });
     await reload();
   });
   $("autolock").addEventListener("change", async () => {

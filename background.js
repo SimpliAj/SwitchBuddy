@@ -1,4 +1,4 @@
-import { handleFromPopup, onAlarm, setUpPolling, switchFromOutside, updateBadges, updateMenu } from "./core.js";
+import { handleFromPopup, onAlarm, setUpPolling, showsWhatsNew, switchFromOutside, updateBadges, updateMenu } from "./core.js";
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (sender.id !== chrome.runtime.id) return;
@@ -31,6 +31,13 @@ bindNotifications();
 
 chrome.permissions.onAdded.addListener(() => { bindNotifications(); updateMenu(); });
 chrome.permissions.onRemoved.addListener(() => updateMenu());
-chrome.runtime.onInstalled.addListener(() => updateMenu());
+chrome.runtime.onInstalled.addListener(async ({ reason, previousVersion }) => {
+  updateMenu();
+  const { version } = chrome.runtime.getManifest();
+  // Reloading an unpacked copy also counts as an update, with the same version.
+  if (reason === "update" && previousVersion !== version && (await showsWhatsNew())) {
+    chrome.tabs.create({ url: `https://switchbuddy.simpliaj.xyz/updated/?v=${version}` });
+  }
+});
 chrome.runtime.onStartup.addListener(() => updateMenu());
 setUpPolling();

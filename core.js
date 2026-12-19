@@ -75,7 +75,7 @@ async function putCookies(account, cookies, key) {
 const takeCookies = (account, key) => (account.sealed ? open(key, account.sealed) : account.cookies);
 
 // ---------- settings ----------
-const DEFAULTS = { background: true, notify: false, autolock: 0, hideEmail: false };
+const DEFAULTS = { background: true, notify: false, autolock: 0, hideEmail: false, whatsNew: true };
 const settingsOf = (state) => ({ ...DEFAULTS, ...state.settings });
 
 async function setSettings(changes) {
@@ -84,6 +84,7 @@ async function setSettings(changes) {
     const next = settingsOf(state);
     if (typeof changes.background === "boolean") next.background = changes.background;
     if (typeof changes.hideEmail === "boolean") next.hideEmail = changes.hideEmail;
+    if (typeof changes.whatsNew === "boolean") next.whatsNew = changes.whatsNew;
     if (typeof changes.notify === "boolean") next.notify = changes.notify;
     if ([0, 15, 60, 240].includes(changes.autolock)) next.autolock = changes.autolock;
     state.settings = next;
@@ -92,6 +93,8 @@ async function setSettings(changes) {
   await setUpPolling();
   await postponeAutolock();
 }
+
+export const showsWhatsNew = async () => settingsOf(await locked(load)).whatsNew;
 
 export async function setUpPolling() {
   const { background } = settingsOf(await locked(load));
