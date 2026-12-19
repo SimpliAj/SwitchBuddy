@@ -1,7 +1,7 @@
 <p align="center"><img src="icons/logo.svg" width="120" alt=""></p>
 <h1 align="center">SwitchBuddy</h1>
 <p align="center">Switch between your Claude and ChatGPT accounts with one click and see your usage. Perplexity, Grok and Mistral in beta.<br>Formerly Claude Account Switcher.</p>
-<p align="center"><a href="https://chromewebstore.google.com/detail/claude-account-switcher/nipfdggnhjljnipjigkambojahmdjmpp"><b>Install from the Chrome Web Store</b></a></p>
+<p align="center"><a href="https://chromewebstore.google.com/detail/claude-account-switcher/nipfdggnhjljnipjigkambojahmdjmpp"><b>Install from the Chrome Web Store</b></a><br>Works in Chrome, Brave, Opera, Opera GX, Vivaldi and other Chromium browsers.</p>
 
 ![The popup with four accounts and their usage rings](docs/accounts.png)
 
