@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "SwitchBuddy: Account Switcher for Claude, ChatGPT & more",
   "short_name": "SwitchBuddy",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "Switch between your Claude and ChatGPT accounts with one click and see your usage. Perplexity, Grok and Mistral in beta.",
   "minimum_chrome_version": "116",
   "icons": {
