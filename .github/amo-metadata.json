@@ -1,7 +1,7 @@
 {
   "categories": ["other"],
   "summary": { "en-US": "Switch between your Claude and ChatGPT accounts with one click and see the usage of each. Perplexity, Grok and Mistral in beta." },
-  "homepage": { "en-US": "https://github.com/SimpliAj/SwitchBuddy" },
+  "homepage": { "en-US": "https://switchbuddy.simpliaj.xyz" },
   "support_url": { "en-US": "https://github.com/SimpliAj/SwitchBuddy/issues" },
   "version": { "license": "MIT" }
 }
